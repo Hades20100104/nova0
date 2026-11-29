@@ -4,5 +4,6 @@
 - Persist safe cognitive traces as `data-cognitive-trace` parts on existing assistant messages; this reuses conversation ownership protection without requiring a separate diagnostics table, while failures/cancellations also emit content-free operational traces.
 - Task planning uses a server-only structured inference and a validated DAG with one tool invocation per step; this makes dependencies and parallel readiness enforceable instead of prompt-only.
 - Planned actions execute only through the request-local task executor using the existing section tool inventory; unavailable agents remain advisory so planning cannot expand permissions.
-- Critical task approvals are bound to persisted server-generated tokens, exact arguments, conversation and module with atomic compare-and-swap consumption; this prevents client-forged consent and concurrent approval replay.
+- Critical task approvals use HMAC-signed snapshots bound to user, conversation, message, module and exact arguments, plus an append-only unique-token claim ledger; this prevents forged consent and replay through user-editable messages, and fails closed if the ledger is unavailable.
 - Planner inference uses the Lovable AI Gateway SDK and generated workspace contracts, while unrelated existing model calls remain unchanged; this keeps the new integration typed without changing the chat model.
+- Approval claim tombstones must survive thread deletion and never grant owner UPDATE/DELETE; retaining consumed tokens prevents replay by restoring old signed threads and messages.

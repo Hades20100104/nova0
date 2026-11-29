@@ -12,7 +12,17 @@ import { classifyIntent } from "@/lib/cognitive/intent";
 import { assembleContext } from "@/lib/cognitive/context";
 import { CognitivePipeline } from "@/lib/cognitive/pipeline";
 import { createTaskPlan, toolInventory } from "@/lib/cognitive/planner.server";
-import { confirmationToken, PlannerSnapshotSchema, TaskExecutor, validatePlan, plannerPrompt } from "@/lib/cognitive/planner";
+import {
+  confirmationToken,
+  TaskExecutor,
+  validatePlan,
+  plannerPrompt,
+} from "@/lib/cognitive/planner";
+import {
+  claimPlannerApproval,
+  signPlannerSnapshot,
+  verifyPlannerSnapshot,
+} from "@/lib/cognitive/approvals.server";
 import type { Database } from "@/integrations/supabase/types";
 
 type Body = {
@@ -106,42 +116,83 @@ export const Route = createFileRoute("/api/chat")({
           const permissions = getSectionAgent(assistant, activeModule)?.allowedTools;
           const availableTools = buildChatTools({ supabase, userId, apiKey }, permissions);
           const inventory = await toolInventory(availableTools);
-          const lastUserText = [...messages].reverse().find((m) => m.role === "user")?.parts
-            .flatMap((p) => p.type === "text" ? [p.text] : []).join("\n") ?? "";
+          const lastUserText =
+            [...messages]
+              .reverse()
+              .find((m) => m.role === "user")
+              ?.parts.flatMap((p) => (p.type === "text" ? [p.text] : []))
+              .join("\n") ?? "";
           const approvalToken = confirmationToken(lastUserText);
-          const executor = await pipeline.run("planner", async () => {
-            if (approvalToken) {
-              // Never trust a client-supplied plan, assistant trace or approval flag.
-              const { data: previous, error } = await supabase.from("assistant_messages")
-                .select("id, parts").eq("thread_id", threadId).eq("role", "assistant")
-                .order("created_at", { ascending: false }).limit(1).maybeSingle();
-              if (error || !previous || !Array.isArray(previous.parts)) throw new Error("No pending approval");
-              const parts = previous.parts;
-              const trace = parts.find((p) => p && typeof p === "object" && !Array.isArray(p) && p["type"] === "data-cognitive-trace");
-              const traceData = trace && typeof trace === "object" && !Array.isArray(trace) ? trace["data"] : null;
-              const raw = traceData && typeof traceData === "object" && !Array.isArray(traceData) ? traceData["planner"] : null;
-              const saved = PlannerSnapshotSchema.parse(raw);
-              if (saved.module !== activeModule || saved.pending?.token !== approvalToken || saved.pending.expiresAt <= Date.now()) throw new Error("Invalid or expired approval");
-              const plan = validatePlan(saved.plan, availableTools);
-              // Compare-and-swap consumes the exact persisted approval once across concurrent requests.
-              const consumed = JSON.parse(JSON.stringify(parts)) as typeof parts;
-              for (const part of consumed) {
-                if (part && typeof part === "object" && !Array.isArray(part) && part["type"] === "data-cognitive-trace") {
-                  const data = part["data"];
-                  if (data && typeof data === "object" && !Array.isArray(data)) data["planner"] = JSON.parse(JSON.stringify({ ...saved, pending: null }));
-                }
+          const executor = await pipeline.run(
+            "planner",
+            async () => {
+              if (approvalToken) {
+                // Never trust a client-supplied plan, assistant trace or approval flag.
+                const { data: previous, error } = await supabase
+                  .from("assistant_messages")
+                  .select("id, parts")
+                  .eq("thread_id", threadId)
+                  .eq("role", "assistant")
+                  .order("created_at", { ascending: false })
+                  .limit(1)
+                  .maybeSingle();
+                if (error || !previous || !Array.isArray(previous.parts))
+                  throw new Error("No pending approval");
+                const parts = previous.parts;
+                const trace = parts.find(
+                  (p) =>
+                    p &&
+                    typeof p === "object" &&
+                    !Array.isArray(p) &&
+                    p["type"] === "data-cognitive-trace",
+                );
+                const traceData =
+                  trace && typeof trace === "object" && !Array.isArray(trace)
+                    ? trace["data"]
+                    : null;
+                const raw =
+                  traceData && typeof traceData === "object" && !Array.isArray(traceData)
+                    ? traceData["planner"]
+                    : null;
+                const signingKey = process.env["COGNITIVE_PLAN_SIGNING_KEY"] ?? "";
+                const signed =
+                  traceData && typeof traceData === "object" && !Array.isArray(traceData)
+                    ? traceData["plannerSignature"]
+                    : null;
+                const saved = verifyPlannerSnapshot(
+                  raw,
+                  signed,
+                  { userId, threadId, messageId: previous.id },
+                  signingKey,
+                );
+                if (
+                  saved.module !== activeModule ||
+                  saved.pending?.token !== approvalToken ||
+                  saved.pending.expiresAt <= Date.now()
+                )
+                  throw new Error("Invalid or expired approval");
+                const plan = validatePlan(saved.plan, availableTools);
+                // Immutable uniqueness claim prevents replay even if a client restores a signed trace.
+                await claimPlannerApproval(supabase, approvalToken, userId, threadId);
+                return new TaskExecutor(plan, availableTools, activeModule, saved, approvalToken);
               }
-              const { data: claimed, error: claimError } = await supabase.from("assistant_messages")
-                .update({ parts: consumed }).eq("id", previous.id).eq("thread_id", threadId)
-                .eq("parts", JSON.stringify(parts)).select("id");
-              if (claimError || claimed?.length !== 1) throw new Error("Approval already consumed");
-              return new TaskExecutor(plan, availableTools, activeModule, saved, approvalToken);
-            }
-            const plan = await createTaskPlan({ intent, context, tools: availableTools, inventory,
-              agents: listAgents(assistant).map(({ slug, allowedTools }) => ({ slug, allowedTools })),
-              signal: request.signal, runId: pipeline.trace.runId });
-            return new TaskExecutor(plan, availableTools, activeModule);
-          }, (value) => `${value.plan.steps.length} atomic steps; ${value.plan.parallelGroups.length} dependency waves; ${value.plan.steps.filter((s) => s.requiresConfirmation).length} confirmation gates`);
+              const plan = await createTaskPlan({
+                intent,
+                context,
+                tools: availableTools,
+                inventory,
+                agents: listAgents(assistant).map(({ slug, allowedTools }) => ({
+                  slug,
+                  allowedTools,
+                })),
+                signal: request.signal,
+                runId: pipeline.trace.runId,
+              });
+              return new TaskExecutor(plan, availableTools, activeModule);
+            },
+            (value) =>
+              `${value.plan.steps.length} atomic steps; ${value.plan.parallelGroups.length} dependency waves; ${value.plan.steps.filter((s) => s.requiresConfirmation).length} confirmation gates`,
+          );
           const moduleDef = getModule(assistant, activeModule);
           const agent = await pipeline.run(
             "agent_selector",
@@ -209,7 +260,13 @@ export const Route = createFileRoute("/api/chat")({
                   (("ok" in value && value.ok === false) ||
                     ("error" in value && Boolean(value.error)));
                 toolOutcomes.push({
-                  tool: typeof value === "object" && value !== null && "tool" in value && typeof value.tool === "string" ? value.tool : output.toolName,
+                  tool:
+                    typeof value === "object" &&
+                    value !== null &&
+                    "tool" in value &&
+                    typeof value.tool === "string"
+                      ? value.tool
+                      : output.toolName,
                   status: failed ? "failed" : "returned",
                 });
               }
@@ -240,7 +297,9 @@ export const Route = createFileRoute("/api/chat")({
                   `${executor.states.filter((s) => s.status === "completed").length} completed atomic steps; ${toolOutcomes.length} execution outcomes`,
                 );
                 pipeline.begin("verification");
-                const failed = executor.states.filter((state) => state.status !== "completed").length;
+                const failed = executor.states.filter(
+                  (state) => state.status !== "completed",
+                ).length;
                 pipeline.end(
                   "verification",
                   `Plan outcome checks: ${failed} incomplete/failed/blocked steps; semantic verifier reserved`,
@@ -277,6 +336,17 @@ export const Route = createFileRoute("/api/chat")({
                   }
                   savedTrace.status = "completed";
                 }
+                const assistantMessageId = crypto.randomUUID();
+                const plannerSnapshot = executor.snapshot();
+                const signingKey = process.env["COGNITIVE_PLAN_SIGNING_KEY"] ?? "";
+                const plannerSignature =
+                  signingKey.length >= 32
+                    ? signPlannerSnapshot(
+                        plannerSnapshot,
+                        { userId, threadId, messageId: assistantMessageId },
+                        signingKey,
+                      )
+                    : null;
                 const tracePart = {
                   type: "data-cognitive-trace",
                   data: {
@@ -287,11 +357,13 @@ export const Route = createFileRoute("/api/chat")({
                       activeModules: context.activeModules,
                       matchedSkills: context.matchedSkills,
                     },
-                    planner: executor.snapshot(),
+                    planner: plannerSnapshot,
+                    plannerSignature,
                     toolOutcomes,
                   },
                 };
                 const { error: saveError } = await supabase.from("assistant_messages").insert({
+                  id: assistantMessageId,
                   thread_id: threadId,
                   role: "assistant",
                   parts: JSON.parse(
@@ -312,9 +384,20 @@ export const Route = createFileRoute("/api/chat")({
         } catch {
           pipeline.terminate(request.signal.aborted ? "cancelled" : "failed");
           logTrace();
-          return new Response("No se pudo preparar el mensaje. Inténtalo de nuevo.", {
-            status: 500,
-          });
+          return new Response(
+            confirmationToken(
+              [...messages]
+                .reverse()
+                .find((m) => m.role === "user")
+                ?.parts.flatMap((p) => (p.type === "text" ? [p.text] : []))
+                .join("\n") ?? "",
+            )
+              ? "No se pudo validar o registrar la confirmación. No se ejecutó la acción crítica."
+              : "No se pudo preparar el mensaje. Inténtalo de nuevo.",
+            {
+              status: 500,
+            },
+          );
         }
       },
     },

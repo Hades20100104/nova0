@@ -4,6 +4,8 @@
 - [x] Parte 1: clasificación de intención y contexto dinámico del usuario.
 - [x] Parte 1: 11 pruebas del orden, clasificación, aislamiento y contexto; app sin errores y chat sin sesión devuelve 401.
 - [ ] Parte 1: verificar respuesta y lectura de trazas con sesión real — bloqueado: Lovable Cloud no está accesible y no permite obtener sesión.
-- [ ] Parte 2: Task Planner estructurado con objetivos, requisitos, herramientas, dependencias y grupos paralelos.
-- [ ] Parte 2: integrar ejecución ordenada y bloqueo de acciones críticas hasta confirmación explícita.
-- [ ] Parte 2: probar planificación, dependencias, permisos, confirmaciones y chat autenticado.
+- [x] Parte 2: Task Planner estructurado con objetivos, requisitos, herramientas, dependencias y grupos paralelos.
+- [x] Parte 2: integrar ejecución ordenada, firma del plan y bloqueo de acciones críticas hasta confirmación explícita.
+- [x] Parte 2: probar planificación real con IA, dependencias, paralelismo, permisos y confirmaciones.
+- [ ] Parte 2: aplicar registro inmutable de confirmaciones — bloqueado: base de datos inaccesible; SQL preparado, las acciones críticas fallan cerradas hasta aplicarlo.
+- [ ] Parte 2: verificar chat autenticado, guardado de trazas y ejecución real de confirmaciones — bloqueado: Lovable Cloud no permite obtener sesión propia ni de prueba.

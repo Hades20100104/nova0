@@ -135,26 +135,24 @@ describe("Context Engine", () => {
 });
 
 describe("Cognitive orchestrator", () => {
-  test("enforces all eight stages in order with explicit deferred planner", async () => {
+  test("enforces all eight stages in order with a completed planner", async () => {
     const pipeline = new CognitivePipeline();
     expect(() => pipeline.begin("tools_skills")).toThrow();
     const order: string[] = [];
     for (const stage of COGNITIVE_STAGES) {
-      if (stage === "planner") pipeline.defer(stage, "future planner");
-      else
-        await pipeline.run(
-          stage,
-          () => {
-            order.push(stage);
-            return stage;
-          },
-          (value) => value,
-        );
+      await pipeline.run(
+        stage,
+        () => {
+          order.push(stage);
+          return stage;
+        },
+        (value) => value,
+      );
     }
     expect(order.indexOf("intent")).toBeLessThan(order.indexOf("context"));
     expect(order.indexOf("context")).toBeLessThan(order.indexOf("agent_selector"));
     expect(pipeline.trace.status).toBe("completed");
-    expect(pipeline.trace.stages[2]?.status).toBe("deferred");
+    expect(pipeline.trace.stages[2]?.status).toBe("completed");
     expect(pipeline.trace.stages.map((entry) => entry.stage)).toEqual([...COGNITIVE_STAGES]);
   });
   test("failure blocks execution of later stages", async () => {
