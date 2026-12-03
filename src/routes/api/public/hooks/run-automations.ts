@@ -1,4 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
+import {
+  authorizeAutomationScheduler,
+  type SchedulerAuthClient,
+} from "@/lib/automation-scheduler-auth.server";
 
 const BATCH = 20;
 
@@ -11,10 +15,13 @@ export const Route = createFileRoute("/api/public/hooks/run-automations")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const token = request.headers.get("authorization")?.replace("Bearer ", "");
-        if (!token) return Response.json({ error: "Unauthorized" }, { status: 401 });
-
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const authFailure = await authorizeAutomationScheduler(
+          request,
+          supabaseAdmin as unknown as SchedulerAuthClient,
+        );
+        if (authFailure) return authFailure;
+
         const { isDueServer, executeSteps } = await import("@/lib/automation-engine.server");
 
         const { data, error } = await supabaseAdmin

@@ -7,3 +7,4 @@
 - Critical task approvals use HMAC-signed snapshots bound to user, conversation, message, module and exact arguments, plus an append-only unique-token claim ledger; this prevents forged consent and replay through user-editable messages, and fails closed if the ledger is unavailable.
 - Planner inference uses the Lovable AI Gateway SDK and generated workspace contracts, while unrelated existing model calls remain unchanged; this keeps the new integration typed without changing the chat model.
 - Approval claim tombstones must survive thread deletion and never grant owner UPDATE/DELETE; retaining consumed tokens prevents replay by restoring old signed threads and messages.
+- Scheduler authentication uses a Vault-generated token verified only through a service-role-executable SQL function; never replace it with anon-key checks or expose the token in code or job definitions.

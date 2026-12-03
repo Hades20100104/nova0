@@ -9,3 +9,4 @@
 - [x] Parte 2: probar planificación real con IA, dependencias, paralelismo, permisos y confirmaciones.
 - [ ] Parte 2: aplicar registro inmutable de confirmaciones — bloqueado: base de datos inaccesible; SQL preparado, las acciones críticas fallan cerradas hasta aplicarlo.
 - [ ] Parte 2: verificar chat autenticado, guardado de trazas y ejecución real de confirmaciones — bloqueado: Lovable Cloud no permite obtener sesión propia ni de prueba.
+- [x] NOVA REAL: autenticar scheduler con Vault, RPC restringida y Bearer estricto; SQL y pruebas entregados sin aplicar la migración ni ejecutar automatizaciones reales.
