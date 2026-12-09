@@ -12,7 +12,7 @@ BEGIN
   END IF;
 
   PERFORM vault.create_secret(
-    encode(gen_random_bytes(32), 'hex'),
+    encode(extensions.gen_random_bytes(32), 'hex'),
     'nova_automation_scheduler_secret',
     'Authenticator for the NOVA automation scheduler; never expose this value.'
   );
