@@ -11,6 +11,7 @@ import { InlineChatPanel } from "@/components/dashboard/InlineChatPanel";
 import { ActivityDrawer } from "@/components/dashboard/ActivityDrawer";
 import { NovaSection } from "@/components/sections/ModuleSections";
 import { DynamicSection } from "@/components/dynamic/DynamicSection";
+import { SectionErrorBoundary } from "@/components/errors/SectionErrorBoundary";
 import { useUserSections } from "@/hooks/use-user-sections";
 import { getModule } from "@/lib/modules";
 import { usePersona, customThemeClass } from "@/lib/personalization";
@@ -153,10 +154,14 @@ function NovaHome() {
               pointerEvents: showSection ? "none" : "auto",
             }}
           >
-            <NovaSphereClient onSelect={handleSelect} active={module} />
+            <SectionErrorBoundary scope="nova:sphere" label="Esfera NOVA" variant="inline"><NovaSphereClient onSelect={handleSelect} active={module} /></SectionErrorBoundary>
           </div>
           {showSection && (
             <div key={module} className="absolute inset-0 overflow-y-auto p-4 md:p-6 animate-fade-in">
+              <SectionErrorBoundary
+                scope={`nova:${module}`}
+                label={sectionMatch ? sectionMatch.label : getModule("nova", module).label}
+              >
               {sectionMatch ? (
                 <DynamicSection
                   layout={(sectionMatch.layout as unknown) as Layout}
@@ -167,6 +172,7 @@ function NovaHome() {
               ) : (
                 <NovaSection slug={module} onChat={() => startChat(module)} />
               )}
+              </SectionErrorBoundary>
             </div>
           )}
           {inlineThread && (

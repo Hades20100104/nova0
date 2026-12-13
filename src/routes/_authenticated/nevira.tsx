@@ -14,6 +14,7 @@ import { ActivityDrawer } from "@/components/dashboard/ActivityDrawer";
 import { HudCorners } from "@/components/HudTelemetry";
 import { NeviraSection } from "@/components/sections/ModuleSections";
 import { DynamicSection } from "@/components/dynamic/DynamicSection";
+import { SectionErrorBoundary } from "@/components/errors/SectionErrorBoundary";
 import { useUserSections } from "@/hooks/use-user-sections";
 import type { Layout } from "@/lib/section-blocks";
 import { getModule } from "@/lib/modules";
@@ -192,7 +193,7 @@ function NeviraHome() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 md:gap-4 p-4 md:p-5 min-h-full">
               {/* Cube first on mobile, center on desktop */}
               <div className="order-1 lg:order-2 lg:col-span-6 relative min-h-[320px] sm:min-h-[400px] lg:min-h-0">
-                <NeviraCube onSelect={handleSelect} active={module} />
+                <SectionErrorBoundary scope="nevira:cube" label="Núcleo NEVIRA" variant="inline"><NeviraCube onSelect={handleSelect} active={module} /></SectionErrorBoundary>
               </div>
 
               <div className="order-2 lg:order-1 lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
@@ -212,6 +213,10 @@ function NeviraHome() {
           {showSection && (
             <div key={module} className="absolute inset-0 overflow-y-auto p-4 md:p-6 animate-fade-in">
               <HudCorners />
+              <SectionErrorBoundary
+                scope={`nevira:${module}`}
+                label={sectionMatch ? sectionMatch.label : getModule("nevira", module).label}
+              >
               {sectionMatch ? (
                 <DynamicSection
                   layout={(sectionMatch.layout as unknown) as Layout}
@@ -222,6 +227,7 @@ function NeviraHome() {
               ) : (
                 <NeviraSection slug={module} onChat={() => startChat(module)} />
               )}
+              </SectionErrorBoundary>
             </div>
           )}
           {inlineThread && (

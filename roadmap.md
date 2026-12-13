@@ -11,3 +11,5 @@
 - [ ] Parte 2: verificar chat autenticado, guardado de trazas y ejecución real de confirmaciones — bloqueado: Lovable Cloud no permite obtener sesión propia ni de prueba.
 - [x] NOVA REAL: autenticar scheduler con la credencial gestionada de tareas programadas (sustituye el intento con Vault).
 - [ ] NOVA REAL: publicar para que la app publicada use la nueva verificación del scheduler — espera a que el usuario publique.
+- [x] Fase 1: aislar fallos de render por sección con reintento real y registro sanitizado.
+- [ ] Fase 1: comprobar el aislamiento en la app con sesión real — sin sesión de prueba disponible.
