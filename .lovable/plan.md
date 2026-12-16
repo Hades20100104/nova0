@@ -1,64 +1,75 @@
-# Auditoría técnica: error "Esta página no se cargó" en NOVA REAL
+# Auditoría: `removeChild` en NOVA > Música y NOVA > Ajustes
 
-## Resumen ejecutivo
-
-- No hay evidencia de que NOVA "solo necesite más tiempo de carga". Esa explicación no está demostrada.
-- El mensaje viene de la pantalla de error global de la app (texto en inglés: "This page didn't load / Something went wrong on our end"). La app no tiene ese texto en español. Si el usuario lo ve en español, la página estaba traducida por el navegador o la ventana de Lovable. Esto no se puede confirmar desde aquí.
-- La traducción automática del navegador modifica la página por debajo de React. Es una causa conocida de cierres al cambiar contenido condicional, que coincide con "al cambiar de sección o usar una función". Es la hipótesis más fuerte, pero aún no está demostrada.
-- Las secciones de NOVA y NEVIRA no son páginas distintas, sino cambios de estado dentro de una misma página. Cualquier fallo de una sección derriba la app entera porque solo existe la pantalla de error global.
-- En la app publicada casi no hay tráfico registrado. Lo más probable es que los incidentes ocurran en la vista previa del editor, que no guarda errores consultables.
-
-## Evidencia observada (registros reales)
-
-- Errores de navegador publicados, del 2026-11-28 al 2026-12-12: 1 solo evento. Error de hidratación de React #418 en "/", 2026-12-10 04:41:22 UTC, no controlado. No se registró el error de la pantalla global.
-- Tráfico publicado en 7 días: 8 páginas vistas (4 en "/", 4 en "/nova"). Muestra insuficiente.
-- Métricas web publicadas en 7 días, solo 4 lecturas: INP p75 ≈ 2,0 s (3 de 4 malas), FCP p75 ≈ 3,2 s, LCP p75 ≈ 3,3 s, CLS 0,03. Indica un hilo principal cargado, no un fallo.
-- Registros del servidor: sin errores en la última hora consultable. La auditoría anterior registró 0 respuestas 5xx entre el 4 y el 11 de diciembre.
-- Consola y errores de la vista previa: no hay archivos disponibles en esta sesión.
-- Datos guardados (solo lectura): las 7 secciones personalizadas activas tienen una estructura válida. Los resultados de herramientas guardados en el chat usan textos donde la interfaz espera texto. No hay datos corruptos que expliquen un cierre hoy.
-
-## Hallazgos priorizados
-
-| P | Hallazgo | Evidencia | Impacto | Confianza | Verificación segura | Corrección |
-|---|---|---|---|---|---|---|
-| P1 | Un solo límite de error para toda la app | `__root.tsx:39-72,129`; `nova.tsx:41,158-170`; `nevira.tsx:46,212-225` (secciones = `useState`) | Cualquier fallo de una sección o del 3D reemplaza toda la pantalla | Alta (estático) | Leer el código | Límites de error por sección y por escena 3D |
-| P1 | La pantalla de error no deja rastro | `__root.tsx:40` solo `console.error`; no llama `reportLovableError`; 0 eventos de esa pantalla en `runtime_errors` | No se puede saber la causa real | Alta | Consulta de `runtime_errors` | Reportar el error sanitizado desde la pantalla global |
-| P1 | Traducción automática probable | Texto citado en español ≠ texto de la app (inglés); `<html lang="en">` con contenido en español (`__root.tsx:134`) | Errores DOM (`removeChild`/`insertBefore`) al cambiar secciones | Media (hipótesis) | Preguntar si Chrome traduce la página; reproducir localmente con traducción activada | `lang="es"` y `translate="no"` en áreas dinámicas |
-| P2 | Esfera 3D siempre activa | `nova.tsx:148-157` la mantiene montada con opacidad 0; `NovaSphere.tsx:259-298` (Bloom, 5000 estrellas, 2200 partículas, dpr hasta 2); sin `frameloop` ni pausa en segundo plano | Explica el INP de unos 2 s y los avisos de GPU anteriores; en equipos débiles puede perder el contexto WebGL | Media | Perfil de rendimiento local en `/nova` con una sección abierta | Pausar o desmontar la escena cuando está oculta |
-| P2 | Tormenta de recargas en eventos de sesión | `__root.tsx:161-166` invalida todo el router y todas las consultas en cualquier evento de autenticación (incluida la renovación del token) | Ráfagas de peticiones en paralelo, parpadeos y una posible carrera durante la navegación | Media | Contar peticiones al renovar la sesión en local | Invalidar solo en inicio y cierre de sesión |
-| P2 | Promesas sin control | `LiquidChatBar.tsx:30-53` (`getSession` fuera de `try`, sin `catch`); `use-auth.ts:11` sin `catch`; `nova.$threadId.tsx` navega cuando hay error | Rechazos no controlados; normalmente no derriban React | Media | Simular fallo de red en local | Añadir `catch` y avisos |
-| P2 | Validación ausente al leer secciones | `sections.functions.ts:19-30` devuelve `layout` sin validar; `DynamicSection.tsx:260` usa `layout.blocks.map` | Un dato mal formado derribaría la app; hoy los datos son válidos | Baja (riesgo latente) | Consulta ya hecha: 0 mal formados | Validar con `LayoutSchema.safeParse` al leer |
-| P3 | Error de hidratación #418 en "/" | 1 evento real | Recuperable; probablemente no es la pantalla de error | Baja | Reproducir "/" publicado con la consola abierta | Investigar el texto que no coincide |
-| P3 | Sondeo cada 30 s | `use-automations-runner` llama a `list()` cada 30 s | Carga menor | Alta | — | Aumentar el intervalo o usar la caché |
-| P3 | Fuente única de Google con 5 familias | `__root.tsx:96-98` | Retrasa FCP/LCP | Media | Panel de red | Reducir familias |
-
-Descartado o sin evidencia: caída del servidor, chunks que fallan (en la auditoría anterior cargaron 18/18), dependencias circulares (no analizadas con herramienta; sin indicios), estados de carga infinitos (los `useQuery` terminan en error).
-
-## Evaluación por área
-
-- Lentitud de carga: FCP y LCP de unos 3 s con 4 lecturas. Es lento, pero no produce la pantalla de error. El enrutador no tiene tiempos de espera que conviertan la lentitud en error.
-- Recursos excesivos: la esfera 3D con posprocesado se ejecuta siempre, incluso oculta. Es la carga principal del hilo y de la GPU. Por sí sola no lanza excepciones de React, salvo que se pierda el contexto WebGL.
-- Errores de ejecución: sin registro real del fallo. Puntos estáticos de riesgo: falta de límites locales, traducción del DOM y datos sin validar.
-- Backend y red: sin 5xx. Cada fallo de función de servidor se muestra como aviso, no como cierre. Riesgo de ráfagas por invalidación global.
-- Vista previa frente a publicado: la vista previa corre en modo desarrollo (errores más ruidosos y recarga en caliente) y no guarda telemetría consultable. La publicada sí la guarda, pero apenas tiene tráfico.
-
-## Mediciones que faltan
-
-1. Confirmar con el usuario: ¿aparece en la vista previa, en la app publicada o en ambas? ¿Su navegador traduce la página?
-2. Cuando ocurra, el error real de la consola (nombre y mensaje), la sección y la hora UTC.
-3. Que la pantalla global reporte errores sanitizados (solo nombre, mensaje recortado y ruta) a la telemetría ya existente.
-4. Un perfil de rendimiento local de `/nova` con una sección abierta durante 60 s.
-
-Pruebas seguras de ejecutar: `scripts/*.test.ts` (unitarias simuladas). Prohibido: `scripts/e2e-assistant.mjs`, porque envía WhatsApp, genera imágenes y usa Spotify.
-
-## Plan por etapas (sin implementar hasta aprobación)
-
-1. Diagnóstico: preguntar por la traducción y el entorno; añadir el reporte sanitizado en la pantalla de error global; esperar a que ocurran incidentes reales.
-2. Contención: límites de error por sección y por escena 3D, con un mensaje local para que el resto de la app siga usable.
-3. Causa probable: `lang="es"` y protección frente a traducción; validar `layout` al leerlo; añadir `catch` en adjuntos y sesión.
-4. Rendimiento: pausar o desmontar la esfera cuando está oculta o la pestaña no está visible; invalidar solo en inicio y cierre de sesión.
-5. Verificar con navegación local, pruebas unitarias seguras y una nueva lectura de `runtime_errors` tras publicar.
+Solo lectura. No se modificó ningún archivo de la app, ni base de datos, ni se publicó nada. Commit inspeccionado: `0046109` (árbol limpio).
 
 ## Conclusión
 
-No hay evidencia que atribuya el fallo a que NOVA necesite más tiempo de carga. La lentitud medida es real pero leve en muestra, y no genera esta pantalla. La causa más probable es una excepción de render en el cliente. Ningún límite local la contiene, y la traducción del navegador es la principal sospecha. Sigue sin demostrarse hasta capturar el error real.
+La causa raíz más probable es la combinación de dos cosas:
+
+1. Algo externo a React (traducción automática del navegador o una extensión) envuelve los nodos de texto de la página en etiquetas `<font>`.
+2. Tres indicadores de carga, que solo existen en Música y Ajustes, se sustituyen "en el mismo contenedor" y obligan a React a retirar un nodo de texto suelto. Si ese texto fue envuelto, React ya no lo encuentra y lanza exactamente `NotFoundError: Failed to execute 'removeChild' on 'Node'`.
+
+El punto 2 está confirmado en el código y reproducido en un navegador real con una página de prueba aislada. El punto 1 es una inferencia fuerte, no confirmada en el equipo del usuario.
+
+`SectionErrorBoundary` no causa el error: lo captura. Sin él, el mismo fallo derribaba toda la página.
+
+## 1. Hallazgos confirmados
+
+| # | Hallazgo | Evidencia |
+|---|---|---|
+| C1 | No hay manipulación directa del DOM en el camino de Música ni Ajustes. Sin `createPortal`, `AnimatePresence`, framer-motion, react-transition-group, `innerHTML` ni `replaceChild`. | Búsqueda en `src/`: solo `personalization.ts:172` (añade un `<style>` al `<head>`), `module-data.ts:90-92` (enlace de descarga al pulsar) y `ai-elements/shimmer.tsx` (no se usa en estas secciones). |
+| C2 | No se monta ningún diálogo, popover ni tooltip de Radix al entrar. El único portal es el menú móvil (`nova.tsx:106-112`) y el `Toaster` global. | `nova.tsx`, `ModuleSections.tsx:132-179, 221-234` |
+| C3 | El contenedor común (`smart-room`, `AmbientParticles`, `RoomHeader`, `Icon3D`) lo usan también Conversación, Imágenes, Documentos, Memoria y WhatsApp, que no fallan. No es el responsable. | `ModuleSections.tsx:134, 223, 275, 382, 426, 468, 511, 593` |
+| C4 | Música: `SpotifyConnectButton` muestra `<div>icono + "Verificando Spotify…"</div>` y, al terminar, devuelve otro `<div>` en la misma posición. React reutiliza el `<div>` y retira el texto suelto. | `SpotifyConnectButton.tsx:74-80` → `82-95` |
+| C5 | Música: `MusicPlayerWidget` hace lo mismo con `"Conectando con Spotify…"` cuando Spotify no está conectado. | `MusicPlayerWidget.tsx:114` → `116-122` |
+| C6 | Ajustes: `StatsDashboard` hace lo mismo con `"Calculando estadísticas…"`. | `StatsDashboard.tsx:122-128` → `147-148` |
+| C7 | En Ajustes el indicador aparece en cada montaje, también al reintentar: `useAuth` empieza sin usuario, así que la consulta arranca desactivada y sin datos. Eso explica que "Reintentar" repita el error. | `use-auth.ts:6-15`, `stats-data.ts:110-118` |
+| C8 | Las secciones que no fallan usan `<LoadingRow />` como componente aparte; React retira el elemento entero, operación que sigue siendo válida aunque el texto haya sido envuelto. | `ModuleSections.tsx:370-376, 402, 436, 473, 542, 622` |
+| C9 | La app declara `lang="en"` con contenido en español y no marca nada como no traducible. Eso invita al navegador a traducir. | `__root.tsx:134`, `error-page.ts:3` |
+| C10 | Reproducción aislada en Chromium, con React 19 del proyecto y el `SectionErrorBoundary` real: sin envoltura de texto no hay error; con envoltura, el patrón de C4–C6 produce el mismo mensaje, el log `[section-error]` con `scope: nova:musica`, el shell sigue montado y "Reintentar" falla otra vez; el patrón de C8 no falla. | Página de prueba temporal fuera del proyecto |
+
+## 2. Hipótesis por probabilidad
+
+1. **Alta — traducción automática del navegador.** En informes anteriores el usuario citó "Esta página no se cargó. Se produjo un error por nuestra parte", texto que en el código solo existe en inglés (`__root.tsx:48-52`). Ver ese texto en español implica un traductor activo.
+2. **Media — una extensión que reescribe texto** (correctores, lectores, modos oscuros, gestores de contraseñas). Mismo mecanismo, distinto origen.
+3. **Baja — error propio de React o de hidratación.** `/nova` se renderiza en cliente tras iniciar sesión y la reproducción sin envoltura no falla.
+4. **Descartado por inspección — boundary, esfera 3D, transiciones CSS, Radix.** No tocan los nodos implicados.
+
+## 3. Datos que faltan
+
+- Confirmar el traductor o extensión en el navegador afectado. En la consola, sobre la sección que falla:
+  - `document.documentElement.className` (un traductor de Chrome añade `translated-ltr`)
+  - `document.querySelectorAll('font').length` (mayor que 0 si hay envoltura)
+  - `document.documentElement.lang`
+- Si el fallo desaparece en una ventana de incógnito sin extensiones y con la traducción desactivada.
+- Estado de Spotify del usuario (conectado o no), para saber si en Música dispara C4, C5 o ambos.
+- El stack minificado no identifica el componente; un build con mapas de origen no es necesario si lo anterior se confirma.
+
+## 4. Pruebas mínimas para aislar
+
+1. Abrir Música con la traducción desactivada para el sitio y sin extensiones: no debe fallar.
+2. Activar la traducción y volver a entrar: debe fallar.
+3. Entrar a Conversación o Imágenes con la traducción activa: no debe fallar (confirma C8).
+
+Prueba automatizada: no existe ninguna que cubra esto. `scripts/section-error-boundary.test.tsx` solo prueba errores lanzados en render. La prueba viable es un script de navegador que envuelva los textos en `<font>` antes del cambio de estado y compruebe que no aparece `section-error`; en happy-dom hay que verificar primero que `removeChild` lance como un navegador real.
+
+## 5. Corrección recomendada (pendiente de aprobación)
+
+Alcance mínimo, solo presentación:
+
+1. En los tres indicadores (C4, C5, C6), meter el texto dentro de un `<span>` y dar una `key` distinta al estado de carga y al estado cargado, para que React retire elementos completos y nunca un texto suelto.
+2. Cambiar `lang="en"` por `lang="es"` en `__root.tsx` y `error-page.ts`, para que el navegador deje de ofrecer traducir una app que ya está en español.
+3. Añadir la prueba de navegador del punto 4.
+
+Riesgos:
+
+- El paso 1 no cambia el aspecto ni la lógica de Spotify, estadísticas o ajustes.
+- El paso 2 no impide que un usuario fuerce la traducción a otro idioma; por eso el paso 1 es el arreglo de fondo y el 2 reduce el disparador.
+- Quedan otros textos sueltos condicionales en la app que no se ejecutan al entrar (por ejemplo dentro de botones). Con un traductor activo pueden mostrar texto desactualizado, pero no se ha demostrado que lancen error; revisarlos sería una fase aparte.
+- No se recomienda marcar toda la app como no traducible sin decisión del usuario, porque quita la traducción a quien la necesite.
+
+## Detalles técnicos
+
+- Mecanismo: React conserva referencias a los nodos de texto que creó. Un traductor sustituye `texto` por `<font><font>texto</font></font>`. Cuando el `<div>` padre se reutiliza y sus hijos cambian, React llama `padre.removeChild(nodoTexto)`; el nodo ya no es hijo directo y el navegador lanza `NotFoundError`. Si en cambio se retira el elemento padre entero, la llamada es válida.
+- Reintento: `SectionErrorBoundary.retry` remonta el subárbol (`SectionErrorBoundary.tsx:80-83, 117`); el remontaje vuelve a mostrar el indicador, el traductor vuelve a envolverlo y el cambio de estado vuelve a fallar.
+- `DjPanel`, `AjustesPanel`, `CustomWidgets` y `useLivePerf` solo actualizan el valor de textos existentes o montan elementos completos al entrar; no retiran textos sueltos en el montaje inicial.
