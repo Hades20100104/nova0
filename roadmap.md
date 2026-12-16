@@ -13,3 +13,5 @@
 - [ ] NOVA REAL: publicar para que la app publicada use la nueva verificación del scheduler — espera a que el usuario publique.
 - [x] Fase 1: aislar fallos de render por sección con reintento real y registro sanitizado.
 - [ ] Fase 1: comprobar el aislamiento en la app con sesión real — sin sesión de prueba disponible.
+- [x] Declarar el documento principal en español (lang="es") para no invitar a la traducción automática.
+- [ ] Reforzar los indicadores de carga de Música y Ajustes frente a traductores — espera aprobación del usuario.

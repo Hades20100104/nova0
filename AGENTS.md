@@ -9,3 +9,5 @@
 - Approval claim tombstones must survive thread deletion and never grant owner UPDATE/DELETE; retaining consumed tokens prevents replay by restoring old signed threads and messages.
 - The automation scheduler route authenticates with Lovable managed cron auth (`authenticateCronRequest`, LOVABLE_CRON_SECRET) and its job is managed via the HTTP schedule tools; never accept anon keys or any non-empty Bearer, and never put the credential in code, logs or hand-written cron SQL.
 - Section render failures are isolated with `SectionErrorBoundary` (src/components/errors) around each section and the 3D scene in the NOVA/NEVIRA routes, not around the whole app; it logs one sanitized `[section-error]` entry and retries by remounting, so one broken module never takes down the shell.
+
+- The root document declares `lang="es"` because the UI copy is Spanish; a wrong lang triggers browser auto-translation, which rewrites text nodes and breaks React reconciliation. `src/lib/error-page.ts` stays `lang="en"` because its copy is English.
